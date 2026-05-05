@@ -1,0 +1,54 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: casdoor
+      POSTGRES_PASSWORD: casdoor
+      POSTGRES_DB: casdoor
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U casdoor"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  casdoor:
+    image: casbin/casdoor:3.40.0
+    restart: unless-stopped
+    volumes:
+      - ./app.conf:/conf/app.conf
+    depends_on:
+      db:
+        condition: service_healthy
+
+  nginx:
+    image: nginx:alpine
+    restart: unless-stopped
+    ports:
+      - "8001:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf
+      - ./cert.pem:/etc/nginx/cert.pem
+      - ./key.pem:/etc/nginx/key.pem
+    depends_on:
+      - casdoor
+
+  webapp:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "8443:8443"
+    environment:
+      AUTH_URL: https://localhost:8001/login/oauth/authorize
+      TOKEN_URL: https://nginx/api/login/oauth/access_token
+      USERINFO_URL: https://nginx/api/userinfo
+      SSLKEYLOGFILE: /home/arvlas/tls-keys.log
+    volumes:
+      - /home/arvlas/tls-keys.log:/home/arvlas/tls-keys.log
+    depends_on:
+      - nginx
+
+volumes:
+  db_data:
